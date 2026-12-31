@@ -454,13 +454,11 @@ void main() {
           ),
         );
 
-        // Advance timer; because user is signed in, it bypasses Welcome screen
+        // Advance timer; because user is signed in, it bypasses Welcome and onboarding
         await tester.pump(const Duration(milliseconds: 800));
 
-        // Complete onboarding to reach the shell
-        await _completeOnboarding(tester);
-
-        // Reaches the application shell
+        // Reaches the application shell directly without re-showing onboarding
+        expect(find.text('Welcome to RoadSense'), findsNothing);
         expect(find.byType(RoadSenseShell), findsOneWidget);
         expect(find.text('Plan'), findsOneWidget);
         expect(find.text('Profile'), findsOneWidget);
@@ -492,8 +490,8 @@ void main() {
       );
 
       await tester.pump(const Duration(milliseconds: 800));
-      await _completeOnboarding(tester);
 
+      expect(find.text('Welcome to RoadSense'), findsNothing);
       expect(find.byType(RoadSenseShell), findsOneWidget);
 
       // Switch to Profile tab
@@ -519,20 +517,45 @@ void main() {
       expect(find.text('Create account'), findsOneWidget);
       expect(find.byType(RoadSenseShell), findsNothing);
     });
-  });
-}
 
-Future<void> _completeOnboarding(WidgetTester tester) async {
-  await tester.tap(find.text('Continue'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Continue'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Allow motion access'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Allow location access'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Allow notifications'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Start exploring'));
-  await tester.pump(const Duration(milliseconds: 400));
+    testWidgets('returning login skips onboarding tour', (tester) async {
+      final repo = InMemoryUserRepository();
+      final service = MockAuthenticationService(repository: repo);
+      await service.signUp(
+        name: 'Existing Driver',
+        email: 'existing@roadsense.app',
+        password: 'password123',
+      );
+      await service.signOut();
+
+      await tester.pumpWidget(
+        RoadSenseApp(
+          authenticationService: service,
+          permissionService: MockPermissionService(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 800));
+
+      final welcomeLogin = find.text('Log in');
+      await tester.ensureVisible(welcomeLogin);
+      await tester.tap(welcomeLogin);
+      await tester.pump();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'existing@roadsense.app',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'password123',
+      );
+      final loginButton = find.widgetWithText(ElevatedButton, 'Log in');
+      await tester.ensureVisible(loginButton);
+      await tester.tap(loginButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Welcome to RoadSense'), findsNothing);
+      expect(find.byType(RoadSenseShell), findsOneWidget);
+    });
+  });
 }

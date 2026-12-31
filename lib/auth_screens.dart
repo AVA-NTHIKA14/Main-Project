@@ -123,108 +123,170 @@ class _WelcomeScreen extends StatelessWidget {
     backgroundColor: Colors.white,
     body: SafeArea(
       child: LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 30, 24, 16),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight - 46),
-            child: Column(
-              children: [
-                const SizedBox(height: 26),
-                const _BrandLockup(showTagline: true, prominent: true),
-                const SizedBox(height: 30),
-                SizedBox(
-                  height: ((constraints.maxWidth - 48) / 1.506)
-                      .clamp(0.0, constraints.maxHeight * .32)
-                      .clamp(180.0, 760.0),
-                  width: double.infinity,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(26),
-                    child: Image.asset(
-                      'assets/welcome_road.png',
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 28),
-                Text(
-                  'A safer journey\nwith every user.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontSize: 36,
-                    height: 1.12,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
-                  child: Text(
-                    'RoadSense maps road conditions using real-world data from people like you.',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: RoadSenseColors.muted,
-                      fontSize: 21,
-                      height: 1.4,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 34),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      minimumSize: const Size(0, 64),
-                      shape: const StadiumBorder(),
-                      backgroundColor: const Color(0xFF07988C),
-                      foregroundColor: Colors.white,
-                      textStyle: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    onPressed: onSignUp,
-                    child: const Text('Create account'),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 64),
-                      shape: const StadiumBorder(),
-                      side: const BorderSide(
-                        color: Color(0xFF07988C),
-                        width: 2,
-                      ),
-                      foregroundColor: const Color(0xFF078E83),
-                      textStyle: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    onPressed: onLogin,
-                    child: const Text('Log in'),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextButton.icon(
-                  onPressed: onGuest,
-                  iconAlignment: IconAlignment.end,
-                  icon: const Icon(Icons.arrow_forward, size: 25),
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFF078E83),
-                    textStyle: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  label: const Text('Continue as guest'),
-                ),
-              ],
+        builder: (context, constraints) {
+          final isCompactHeight = constraints.maxHeight < 720;
+          final isCompactWidth = constraints.maxWidth < 380;
+          final contentWidth = constraints.maxWidth.clamp(0.0, 480.0);
+          final horizontalPadding = isCompactWidth ? 20.0 : 24.0;
+          final topPadding = isCompactHeight ? 16.0 : 24.0;
+          const bottomPadding = 16.0;
+          final imageWidth = (contentWidth - horizontalPadding * 2).clamp(
+            0.0,
+            432.0,
+          );
+          final imageHeight = (imageWidth / 1.55).clamp(
+            120.0,
+            (constraints.maxHeight * (isCompactHeight ? 0.25 : 0.30)).clamp(
+              120.0,
+              280.0,
             ),
-          ),
-        ),
+          );
+          final headlineSize = isCompactWidth
+              ? 26.0
+              : isCompactHeight
+              ? 28.0
+              : 32.0;
+          final bodySize = isCompactWidth || isCompactHeight ? 15.5 : 17.5;
+          final buttonHeight = isCompactHeight ? 50.0 : 56.0;
+          final buttonFontSize = isCompactHeight ? 16.0 : 18.0;
+
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  topPadding,
+                  horizontalPadding,
+                  bottomPadding,
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: (constraints.maxHeight -
+                            topPadding -
+                            bottomPadding)
+                        .clamp(0.0, double.infinity),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        children: [
+                          SizedBox(height: isCompactHeight ? 8 : 16),
+                          _BrandLockup(
+                            showTagline: true,
+                            prominent: !isCompactHeight,
+                          ),
+                          SizedBox(height: isCompactHeight ? 16 : 24),
+                          SizedBox(
+                            height: imageHeight,
+                            width: double.infinity,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(24),
+                              child: Image.asset(
+                                'assets/welcome_road.png',
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: isCompactHeight ? 16 : 24),
+                          Text(
+                            'A safer journey\nwith every user.',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.headlineSmall
+                                ?.copyWith(
+                                  fontSize: headlineSize,
+                                  height: 1.12,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                          ),
+                          SizedBox(height: isCompactHeight ? 10 : 14),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 420),
+                            child: Text(
+                              'RoadSense maps road conditions using real-world data from people like you.',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.bodyLarge
+                                  ?.copyWith(
+                                    color: RoadSenseColors.muted,
+                                    fontSize: bodySize,
+                                    height: 1.38,
+                                  ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Padding(
+                        padding: EdgeInsets.only(
+                          top: isCompactHeight ? 18 : 24,
+                        ),
+                        child: Column(
+                          children: [
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  minimumSize: Size(0, buttonHeight),
+                                  shape: const StadiumBorder(),
+                                  backgroundColor: const Color(0xFF07988C),
+                                  foregroundColor: Colors.white,
+                                  textStyle: TextStyle(
+                                    fontSize: buttonFontSize,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                onPressed: onSignUp,
+                                child: const Text('Create account'),
+                              ),
+                            ),
+                            SizedBox(height: isCompactHeight ? 10 : 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: Size(0, buttonHeight),
+                                  shape: const StadiumBorder(),
+                                  side: const BorderSide(
+                                    color: Color(0xFF07988C),
+                                    width: 2,
+                                  ),
+                                  foregroundColor: const Color(0xFF078E83),
+                                  textStyle: TextStyle(
+                                    fontSize: buttonFontSize,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                onPressed: onLogin,
+                                child: const Text('Log in'),
+                              ),
+                            ),
+                            SizedBox(height: isCompactHeight ? 4 : 8),
+                            TextButton.icon(
+                              onPressed: onGuest,
+                              iconAlignment: IconAlignment.end,
+                              icon: Icon(
+                                Icons.arrow_forward,
+                                size: isCompactHeight ? 20 : 22,
+                              ),
+                              style: TextButton.styleFrom(
+                                foregroundColor: const Color(0xFF078E83),
+                                textStyle: TextStyle(
+                                  fontSize: isCompactHeight ? 15 : 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              label: const Text('Continue as guest'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     ),
   );
@@ -559,6 +621,7 @@ class _VerificationContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
     children: [
       const RoadSenseLoadingState(label: 'Preparing your account'),
       const SizedBox(height: RoadSenseSpacing.md),
@@ -590,32 +653,40 @@ class _AuthLayout extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
       child: LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          padding: const EdgeInsets.all(RoadSenseSpacing.md),
+        builder: (context, constraints) => Center(
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (onBack != null)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: IconButton(
-                      onPressed: onBack,
-                      tooltip: 'Back',
-                      icon: const Icon(Icons.arrow_back),
-                    ),
-                  ),
-                if (title != null) ...[
-                  const SizedBox(height: RoadSenseSpacing.lg),
-                  Text(
-                    title!,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: RoadSenseSpacing.lg),
-                ],
-                child,
-              ],
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(RoadSenseSpacing.md),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (constraints.maxHeight - RoadSenseSpacing.md * 2)
+                      .clamp(0.0, double.infinity),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (onBack != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: IconButton(
+                          onPressed: onBack,
+                          tooltip: 'Back',
+                          icon: const Icon(Icons.arrow_back),
+                        ),
+                      ),
+                    if (title != null) ...[
+                      const SizedBox(height: RoadSenseSpacing.lg),
+                      Text(
+                        title!,
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                      const SizedBox(height: RoadSenseSpacing.lg),
+                    ],
+                    child,
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -642,7 +713,7 @@ class _BrandLockup extends StatelessWidget {
       Text(
         'RoadSense',
         style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-          fontSize: prominent ? 40 : null,
+          fontSize: prominent ? 34 : null,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -650,8 +721,9 @@ class _BrandLockup extends StatelessWidget {
         const SizedBox(height: RoadSenseSpacing.xs),
         Text(
           'Know the road around you.',
+          textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyMedium
-              ?.copyWith(fontSize: prominent ? 18 : null),
+              ?.copyWith(fontSize: prominent ? 16 : null),
         ),
       ],
     ],

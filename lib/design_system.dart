@@ -141,12 +141,15 @@ class StatusIndicator extends StatelessWidget {
         children: [
           Icon(Icons.circle, size: 8, color: color),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontWeight: FontWeight.w700,
-              fontSize: 12,
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
             ),
           ),
         ],
@@ -378,7 +381,13 @@ class RoadSenseLoadingState extends StatelessWidget {
         child: CircularProgressIndicator(strokeWidth: 2),
       ),
       const SizedBox(width: RoadSenseSpacing.sm),
-      Text(label, style: Theme.of(context).textTheme.bodyMedium),
+      Flexible(
+        child: Text(
+          label,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+      ),
     ],
   );
 }

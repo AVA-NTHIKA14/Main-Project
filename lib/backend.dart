@@ -883,10 +883,32 @@ Map<String, Object?> _readingData(String tripId, SensorReading reading) => {
     reading.accelerometer.z,
   ],
   'gyroscope': [reading.gyroscope.x, reading.gyroscope.y, reading.gyroscope.z],
+  if (reading.accelerometerEvent != null)
+    'accelerometerEventValues': [
+      reading.accelerometerEvent!.value.x,
+      reading.accelerometerEvent!.value.y,
+      reading.accelerometerEvent!.value.z,
+    ],
+  if (reading.gyroscopeEvent != null)
+    'gyroscopeEventValues': [
+      reading.gyroscopeEvent!.value.x,
+      reading.gyroscopeEvent!.value.y,
+      reading.gyroscopeEvent!.value.z,
+    ],
   'latitude': reading.gps.latitude,
   'longitude': reading.gps.longitude,
   'altitude': reading.gps.altitude,
   'accuracy': reading.gps.accuracy,
   'speedMps': reading.speedMps,
   'timestamp': reading.timestamp.toIso8601String(),
+  if (reading.accelerometerEvent != null)
+    'accelerometerTimestamp': reading.accelerometerEvent!.timestamp
+        .toIso8601String(),
+  if (reading.gyroscopeEvent != null)
+    'gyroscopeTimestamp': reading.gyroscopeEvent!.timestamp.toIso8601String(),
+  if (reading.accelerometerEvent != null)
+    'accelerometerElapsedMicros': reading.accelerometerEvent!.elapsed
+        .inMicroseconds,
+  if (reading.gyroscopeEvent != null)
+    'gyroscopeElapsedMicros': reading.gyroscopeEvent!.elapsed.inMicroseconds,
 };

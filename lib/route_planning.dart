@@ -258,12 +258,16 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
       backgroundColor: const Color(0xFFF7FAF9),
       body: SafeArea(
         child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
+          builder: (context, constraints) => Center(
             child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                     child: Row(
@@ -319,14 +323,17 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                    child: Row(
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
                         TextButton.icon(
                           onPressed: _chooseDeparture,
                           icon: const Icon(Icons.schedule),
                           label: Text(_departure),
                         ),
-                        const Spacer(),
                         OutlinedButton.icon(
                           onPressed: _showOptions,
                           icon: const Icon(Icons.tune),
@@ -410,10 +417,11 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
                         Align(
                           alignment: Alignment.centerRight,
                           child: Container(
-                            margin: const EdgeInsets.only(right: 16),
+                            margin: const EdgeInsets.symmetric(horizontal: 16),
+                            constraints: const BoxConstraints(maxWidth: 260),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
+                              horizontal: 14,
+                              vertical: 10,
                             ),
                             decoration: BoxDecoration(
                               color: Colors.white.withValues(alpha: .9),
@@ -425,12 +433,16 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
                                 Icon(
                                   Icons.verified_user,
                                   color: Color(0xFF087F75),
-                                  size: 30,
+                                  size: 28,
                                 ),
                                 SizedBox(width: 10),
-                                Text(
-                                  'Safer journeys\nwith every user.',
-                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                Flexible(
+                                  child: Text(
+                                    'Safer journeys\nwith every user.',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
@@ -457,7 +469,9 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
           ),
         ),
       ),
-    );
+    ),
+    ),
+  );
   }
 
   Future<void> _showAllRecentPlaces() async {
@@ -551,10 +565,12 @@ class _PlaceInput extends StatelessWidget {
   final Widget trailing;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 76,
-    child: Row(
-      children: [
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 68),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
         SizedBox(width: 44, child: Icon(icon, color: const Color(0xFF087F75))),
         Expanded(
           child: InkWell(
@@ -584,6 +600,7 @@ class _PlaceInput extends StatelessWidget {
         ),
         trailing,
       ],
+    ),
     ),
   );
 }
@@ -833,7 +850,7 @@ class _RouteResultsScreenState extends State<_RouteResultsScreen> {
             children: [
               TileLayer(
                 urlTemplate: _roadSenseTileUrl,
-                userAgentPackageName: 'com.example.roadsense',
+                userAgentPackageName: 'com.avanthika.roadsense',
                 maxNativeZoom: 19,
               ),
               PolylineLayer(
@@ -887,14 +904,17 @@ class _RouteResultsScreenState extends State<_RouteResultsScreen> {
           Positioned(
             top: 12,
             left: 16,
-            child: Material(
-              color: Colors.white,
-              elevation: 3,
-              shape: const CircleBorder(),
-              child: IconButton(
-                tooltip: 'Back to route planner',
-                onPressed: widget.onBack,
-                icon: const Icon(Icons.arrow_back),
+            child: SafeArea(
+              bottom: false,
+              child: Material(
+                color: Colors.white,
+                elevation: 3,
+                shape: const CircleBorder(),
+                child: IconButton(
+                  tooltip: 'Back to route planner',
+                  onPressed: widget.onBack,
+                  icon: const Icon(Icons.arrow_back),
+                ),
               ),
             ),
           ),
@@ -902,55 +922,73 @@ class _RouteResultsScreenState extends State<_RouteResultsScreen> {
             left: 12,
             right: 12,
             bottom: 12,
-            child: Material(
-              color: Colors.white,
-              elevation: 5,
-              borderRadius: BorderRadius.circular(24),
-              clipBehavior: Clip.antiAlias,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Route to ${widget.to.name}',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${widget.from.name} to ${widget.to.name}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 12),
-                    for (var index = 0; index < widget.routes.length; index++)
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        selected: index == _selectedRoute,
-                        onTap: () => setState(() => _selectedRoute = index),
-                        leading: Icon(
-                          Icons.route,
-                          color: index == _selectedRoute
-                              ? const Color(0xFF087F75)
-                              : RoadSenseColors.muted,
-                        ),
-                        title: Text(
-                          '${widget.routes[index].durationLabel} - ${widget.routes[index].distanceLabel}',
-                        ),
-                        subtitle: Text(
-                          index == 0 ? 'Fastest route' : 'Alternative route',
-                        ),
+            child: SafeArea(
+              top: false,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: 640,
+                    maxHeight: MediaQuery.sizeOf(context).height * 0.48,
+                  ),
+                  child: Material(
+                    color: Colors.white,
+                    elevation: 5,
+                    borderRadius: BorderRadius.circular(24),
+                    clipBehavior: Clip.antiAlias,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Route to ${widget.to.name}',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${widget.from.name} to ${widget.to.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 12),
+                          for (
+                            var index = 0;
+                            index < widget.routes.length;
+                            index++
+                          )
+                            ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              selected: index == _selectedRoute,
+                              onTap: () =>
+                                  setState(() => _selectedRoute = index),
+                              leading: Icon(
+                                Icons.route,
+                                color: index == _selectedRoute
+                                    ? const Color(0xFF087F75)
+                                    : RoadSenseColors.muted,
+                              ),
+                              title: Text(
+                                '${widget.routes[index].durationLabel} - ${widget.routes[index].distanceLabel}',
+                              ),
+                              subtitle: Text(
+                                index == 0
+                                    ? 'Fastest route'
+                                    : 'Alternative route',
+                              ),
+                            ),
+                          const Text(
+                            'Route calculated by OSRM from OpenStreetMap data. Live traffic and RoadSense hazard scoring are not connected. Follow local road signs.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: RoadSenseColors.muted,
+                            ),
+                          ),
+                        ],
                       ),
-                    const Text(
-                      'Route calculated by OSRM from OpenStreetMap data. Live traffic and RoadSense hazard scoring are not connected. Follow local road signs.',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: RoadSenseColors.muted,
-                      ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),

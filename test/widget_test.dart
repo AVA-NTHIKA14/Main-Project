@@ -56,7 +56,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Preparing your account'), findsOneWidget);
     await tester.tap(find.text('Continue to RoadSense'));
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
     expect(find.text('Welcome to RoadSense'), findsOneWidget);
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
@@ -69,7 +69,30 @@ void main() {
     await tester.tap(find.text('Allow notifications'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start exploring'));
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.byType(RoadSenseShell), findsOneWidget);
+  });
+
+  testWidgets('Welcome and route planner fit compact 360x640 phones without overflow', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const RoadSenseApp());
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(tester.takeException(), isNull);
+    expect(find.text('Create account'), findsOneWidget);
+    expect(find.text('Log in'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Continue as guest'));
+    await tester.tap(find.text('Continue as guest'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     expect(find.byType(RoadSenseShell), findsOneWidget);
   });
 

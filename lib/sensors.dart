@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart' as geo;
+import 'package:sensors_plus/sensors_plus.dart' as sensors_plus;
 
 enum SensorLifecycle { stopped, running, paused }
 
@@ -34,6 +36,23 @@ class Vector3 {
   double get magnitude => math.sqrt(x * x + y * y + z * z);
 }
 
+/// A sensor sample timestamped as soon as its platform event reaches Dart.
+///
+/// [timestamp] is the platform event timestamp from `sensors_plus`. [elapsed]
+/// is the monotonic callback-receipt time within one service run and is useful
+/// for ordering events across the accelerometer and gyroscope streams.
+class SensorEvent {
+  const SensorEvent({
+    required this.value,
+    required this.elapsed,
+    required this.timestamp,
+  });
+
+  final Vector3 value;
+  final Duration elapsed;
+  final DateTime timestamp;
+}
+
 class GpsReading {
   const GpsReading({
     required this.latitude,
@@ -59,6 +78,8 @@ class SensorReading {
     required this.gps,
     required this.speedMps,
     required this.timestamp,
+    this.accelerometerEvent,
+    this.gyroscopeEvent,
   });
 
   final Vector3 accelerometer;
@@ -66,6 +87,8 @@ class SensorReading {
   final GpsReading gps;
   final double speedMps;
   final DateTime timestamp;
+  final SensorEvent? accelerometerEvent;
+  final SensorEvent? gyroscopeEvent;
 }
 
 abstract interface class SensorService {
@@ -76,6 +99,12 @@ abstract interface class SensorService {
   Future<void> pause();
   Future<void> resume();
   SensorLifecycle get lifecycle;
+}
+
+/// Optional timestamped extension that preserves [SensorService] compatibility.
+abstract interface class TimestampedSensorService implements SensorService {
+  Stream<SensorEvent> get accelerometerEvents;
+  Stream<SensorEvent> get gyroscopeEvents;
 }
 
 abstract interface class GPSService {
@@ -172,6 +201,195 @@ class MockSensorService implements SensorService {
   }
 }
 
+/// Hardware-backed accelerometer and gyroscope streams from `sensors_plus`.
+///
+/// Accelerometer values are raw m/s² and include gravity. Gyroscope values
+/// are radians per second. The requested sampling period is a platform hint;
+/// Android devices may deliver events at a different rate.
+class SensorsPlusSensorService implements TimestampedSensorService {
+  SensorsPlusSensorService({
+    this.samplingPeriod = sensors_plus.SensorInterval.gameInterval,
+    Stream<sensors_plus.AccelerometerEvent> Function(Duration samplingPeriod)?
+    accelerometerStreamFactory,
+    Stream<sensors_plus.GyroscopeEvent> Function(Duration samplingPeriod)?
+    gyroscopeStreamFactory,
+  }) : _accelerometerStreamFactory =
+           accelerometerStreamFactory ??
+           ((period) => sensors_plus.accelerometerEventStream(
+             samplingPeriod: period,
+           )),
+       _gyroscopeStreamFactory =
+           gyroscopeStreamFactory ??
+           ((period) => sensors_plus.gyroscopeEventStream(
+             samplingPeriod: period,
+           ));
+
+  final Duration samplingPeriod;
+  final Stream<sensors_plus.AccelerometerEvent> Function(Duration)
+  _accelerometerStreamFactory;
+  final Stream<sensors_plus.GyroscopeEvent> Function(Duration)
+  _gyroscopeStreamFactory;
+
+  final _accelerometer = StreamController<Vector3>.broadcast();
+  final _gyroscope = StreamController<Vector3>.broadcast();
+  final _accelerometerEvents = StreamController<SensorEvent>.broadcast();
+  final _gyroscopeEvents = StreamController<SensorEvent>.broadcast();
+  final _clock = Stopwatch();
+  StreamSubscription<sensors_plus.AccelerometerEvent>? _accelerometerSub;
+  StreamSubscription<sensors_plus.GyroscopeEvent>? _gyroscopeSub;
+  SensorLifecycle _lifecycle = SensorLifecycle.stopped;
+  bool _disposed = false;
+
+  @override
+  Stream<Vector3> get accelerometerStream => _accelerometer.stream;
+
+  @override
+  Stream<Vector3> get gyroscopeStream => _gyroscope.stream;
+
+  @override
+  Stream<SensorEvent> get accelerometerEvents => _accelerometerEvents.stream;
+
+  @override
+  Stream<SensorEvent> get gyroscopeEvents => _gyroscopeEvents.stream;
+
+  @override
+  SensorLifecycle get lifecycle => _lifecycle;
+
+  @override
+  Future<void> start() async {
+    _ensureNotDisposed();
+    if (_lifecycle == SensorLifecycle.running) return;
+    if (_lifecycle == SensorLifecycle.paused) {
+      await resume();
+      return;
+    }
+    if (!_clock.isRunning) _clock.start();
+    try {
+      _subscribe();
+      _lifecycle = SensorLifecycle.running;
+    } catch (error) {
+      await _cancelSubscriptions();
+      _clock
+        ..stop()
+        ..reset();
+      _lifecycle = SensorLifecycle.stopped;
+      throw SensorServiceException(
+        SensorFailure.unavailable,
+        'Could not start smartphone motion sensors: $error',
+      );
+    }
+  }
+
+  @override
+  Future<void> stop() async {
+    if (_disposed) return;
+    await _cancelSubscriptions();
+    _clock
+      ..stop()
+      ..reset();
+    _lifecycle = SensorLifecycle.stopped;
+  }
+
+  @override
+  Future<void> pause() async {
+    if (_lifecycle != SensorLifecycle.running) return;
+    await _cancelSubscriptions();
+    _clock.stop();
+    _lifecycle = SensorLifecycle.paused;
+  }
+
+  @override
+  Future<void> resume() async {
+    _ensureNotDisposed();
+    if (_lifecycle != SensorLifecycle.paused) return;
+    _clock.start();
+    try {
+      _subscribe();
+      _lifecycle = SensorLifecycle.running;
+    } catch (error) {
+      await _cancelSubscriptions();
+      _clock.stop();
+      throw SensorServiceException(
+        SensorFailure.unavailable,
+        'Could not resume smartphone motion sensors: $error',
+      );
+    }
+  }
+
+  Future<void> dispose() async {
+    if (_disposed) return;
+    await stop();
+    _disposed = true;
+    await Future.wait([
+      _accelerometer.close(),
+      _gyroscope.close(),
+      _accelerometerEvents.close(),
+      _gyroscopeEvents.close(),
+    ]);
+  }
+
+  void _subscribe() {
+    _accelerometerSub = _accelerometerStreamFactory(samplingPeriod).listen(
+      _onAccelerometer,
+      onError: _onAccelerometerError,
+    );
+    _gyroscopeSub = _gyroscopeStreamFactory(samplingPeriod).listen(
+      _onGyroscope,
+      onError: _onGyroscopeError,
+    );
+  }
+
+  void _onAccelerometer(sensors_plus.AccelerometerEvent event) {
+    final value = Vector3(event.x, event.y, event.z);
+    _accelerometer.add(value);
+    _accelerometerEvents.add(
+      SensorEvent(
+        value: value,
+        elapsed: _clock.elapsed,
+        timestamp: event.timestamp,
+      ),
+    );
+  }
+
+  void _onGyroscope(sensors_plus.GyroscopeEvent event) {
+    final value = Vector3(event.x, event.y, event.z);
+    _gyroscope.add(value);
+    _gyroscopeEvents.add(
+      SensorEvent(
+        value: value,
+        elapsed: _clock.elapsed,
+        timestamp: event.timestamp,
+      ),
+    );
+  }
+
+  void _onAccelerometerError(Object error, StackTrace stackTrace) {
+    _accelerometer.addError(error, stackTrace);
+    _accelerometerEvents.addError(error, stackTrace);
+  }
+
+  void _onGyroscopeError(Object error, StackTrace stackTrace) {
+    _gyroscope.addError(error, stackTrace);
+    _gyroscopeEvents.addError(error, stackTrace);
+  }
+
+  Future<void> _cancelSubscriptions() async {
+    await _accelerometerSub?.cancel();
+    await _gyroscopeSub?.cancel();
+    _accelerometerSub = null;
+    _gyroscopeSub = null;
+  }
+
+  void _ensureNotDisposed() {
+    if (_disposed) {
+      throw const SensorServiceException(
+        SensorFailure.unavailable,
+        'The smartphone sensor service has been disposed.',
+      );
+    }
+  }
+}
+
 class MockGPSService implements GPSService {
   MockGPSService({this.available = true, this.permissionGranted = true});
 
@@ -221,6 +439,112 @@ class MockGPSService implements GPSService {
         'GPS is unavailable.',
       );
     }
+  }
+}
+
+/// Hardware-backed GPS stream from `geolocator`.
+class GeolocatorGPSService implements GPSService {
+  GeolocatorGPSService({
+    this.accuracy = geo.LocationAccuracy.high,
+    this.distanceFilterMeters = 2,
+  });
+
+  final geo.LocationAccuracy accuracy;
+  final int distanceFilterMeters;
+  final _positions = StreamController<GpsReading>.broadcast();
+  StreamSubscription<geo.Position>? _subscription;
+  SensorLifecycle _lifecycle = SensorLifecycle.stopped;
+
+  @override
+  Stream<GpsReading> get positionStream => _positions.stream;
+
+  @override
+  SensorLifecycle get lifecycle => _lifecycle;
+
+  @override
+  Future<void> start() async {
+    if (_lifecycle == SensorLifecycle.running) return;
+    if (_lifecycle == SensorLifecycle.paused) {
+      await resume();
+      return;
+    }
+    await _ensurePermissionAndService();
+    _subscribe();
+    _lifecycle = SensorLifecycle.running;
+  }
+
+  @override
+  Future<void> stop() async {
+    await _subscription?.cancel();
+    _subscription = null;
+    _lifecycle = SensorLifecycle.stopped;
+  }
+
+  @override
+  Future<void> pause() async {
+    if (_lifecycle != SensorLifecycle.running) return;
+    await _subscription?.cancel();
+    _subscription = null;
+    _lifecycle = SensorLifecycle.paused;
+  }
+
+  @override
+  Future<void> resume() async {
+    if (_lifecycle != SensorLifecycle.paused) return;
+    await _ensurePermissionAndService();
+    _subscribe();
+    _lifecycle = SensorLifecycle.running;
+  }
+
+  Future<void> dispose() async {
+    await stop();
+    await _positions.close();
+  }
+
+  Future<void> _ensurePermissionAndService() async {
+    final enabled = await geo.Geolocator.isLocationServiceEnabled();
+    if (!enabled) {
+      throw const SensorServiceException(
+        SensorFailure.unavailable,
+        'Location services are turned off.',
+      );
+    }
+    var permission = await geo.Geolocator.checkPermission();
+    if (permission == geo.LocationPermission.denied) {
+      permission = await geo.Geolocator.requestPermission();
+    }
+    if (permission == geo.LocationPermission.denied ||
+        permission == geo.LocationPermission.deniedForever) {
+      throw const SensorServiceException(
+        SensorFailure.permissionDenied,
+        'Location permission was denied.',
+      );
+    }
+  }
+
+  void _subscribe() {
+    _subscription = geo.Geolocator.getPositionStream(
+      locationSettings: geo.LocationSettings(
+        accuracy: accuracy,
+        distanceFilter: distanceFilterMeters,
+      ),
+    ).listen(
+      (position) {
+        _positions.add(
+          GpsReading(
+            latitude: position.latitude,
+            longitude: position.longitude,
+            altitude: position.altitude,
+            accuracy: position.accuracy,
+            speedMps: position.speed < 0 ? 0 : position.speed,
+            timestamp: position.timestamp.toUtc(),
+          ),
+        );
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        _positions.addError(error, stackTrace);
+      },
+    );
   }
 }
 
@@ -314,6 +638,8 @@ class SensorFusionService {
   final _window = <SensorReading>[];
   Vector3? _latestAccelerometer;
   Vector3? _latestGyroscope;
+  SensorEvent? _latestAccelerometerEvent;
+  SensorEvent? _latestGyroscopeEvent;
   GpsReading? _latestGps;
   String? _tripId;
   DeviceOrientationMode _orientation = DeviceOrientationMode.portrait;
@@ -328,6 +654,11 @@ class SensorFusionService {
 
   Future<void> start({required String tripId}) async {
     if (_lifecycle == SensorLifecycle.running) return;
+    if (_lifecycle == SensorLifecycle.paused && tripId == _tripId) {
+      await resume();
+      return;
+    }
+    if (_lifecycle == SensorLifecycle.paused) await stop();
     _tripId = tripId;
     await _sensorService.start();
     try {
@@ -336,18 +667,33 @@ class SensorFusionService {
       await _sensorService.stop();
       rethrow;
     }
-    _subscriptions.add(
-      _sensorService.accelerometerStream.listen(
-        _onAccelerometer,
-        onError: _onStreamError,
-      ),
-    );
-    _subscriptions.add(
-      _sensorService.gyroscopeStream.listen(
-        _onGyroscope,
-        onError: _onStreamError,
-      ),
-    );
+    if (_sensorService is TimestampedSensorService) {
+      _subscriptions.add(
+        _sensorService.accelerometerEvents.listen(
+          _onAccelerometerEvent,
+          onError: _onStreamError,
+        ),
+      );
+      _subscriptions.add(
+        _sensorService.gyroscopeEvents.listen(
+          _onGyroscopeEvent,
+          onError: _onStreamError,
+        ),
+      );
+    } else {
+      _subscriptions.add(
+        _sensorService.accelerometerStream.listen(
+          _onAccelerometer,
+          onError: _onStreamError,
+        ),
+      );
+      _subscriptions.add(
+        _sensorService.gyroscopeStream.listen(
+          _onGyroscope,
+          onError: _onStreamError,
+        ),
+      );
+    }
     _subscriptions.add(
       _gpsService.positionStream.listen(_onGps, onError: _onStreamError),
     );
@@ -362,6 +708,8 @@ class SensorFusionService {
     _lifecycle = SensorLifecycle.stopped;
     _latestAccelerometer = null;
     _latestGyroscope = null;
+    _latestAccelerometerEvent = null;
+    _latestGyroscopeEvent = null;
     _latestGps = null;
     _window.clear();
     _tripId = null;
@@ -372,6 +720,11 @@ class SensorFusionService {
     await _sensorService.pause();
     await _gpsService.pause();
     _lifecycle = SensorLifecycle.paused;
+    _latestAccelerometer = null;
+    _latestGyroscope = null;
+    _latestAccelerometerEvent = null;
+    _latestGyroscopeEvent = null;
+    _latestGps = null;
     _log('Sensor fusion paused');
   }
 
@@ -405,9 +758,24 @@ class SensorFusionService {
     _synchronize(DateTime.now());
   }
 
+  void _onAccelerometerEvent(SensorEvent event) {
+    _latestAccelerometerEvent = event;
+    _latestAccelerometer = _orientationHandler.transform(
+      event.value,
+      _orientation,
+    );
+    _synchronize(event.timestamp);
+  }
+
   void _onGyroscope(Vector3 value) {
     _latestGyroscope = _orientationHandler.transform(value, _orientation);
     _synchronize(DateTime.now());
+  }
+
+  void _onGyroscopeEvent(SensorEvent event) {
+    _latestGyroscopeEvent = event;
+    _latestGyroscope = _orientationHandler.transform(event.value, _orientation);
+    _synchronize(event.timestamp);
   }
 
   void _onGps(GpsReading value) {
@@ -429,6 +797,8 @@ class SensorFusionService {
       gps: _latestGps!,
       speedMps: _latestGps!.speedMps,
       timestamp: timestamp,
+      accelerometerEvent: _latestAccelerometerEvent,
+      gyroscopeEvent: _latestGyroscopeEvent,
     );
     _readings.add(reading);
     _tripRepository.append(_tripId!, reading);

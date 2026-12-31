@@ -123,12 +123,36 @@ class PendingSyncItem {
           reading.gyroscope.y,
           reading.gyroscope.z,
         ],
+        if (reading.accelerometerEvent != null)
+          'accelerometerEventValues': [
+            reading.accelerometerEvent!.value.x,
+            reading.accelerometerEvent!.value.y,
+            reading.accelerometerEvent!.value.z,
+          ],
+        if (reading.gyroscopeEvent != null)
+          'gyroscopeEventValues': [
+            reading.gyroscopeEvent!.value.x,
+            reading.gyroscopeEvent!.value.y,
+            reading.gyroscopeEvent!.value.z,
+          ],
         'latitude': reading.gps.latitude,
         'longitude': reading.gps.longitude,
         'altitude': reading.gps.altitude,
         'accuracy': reading.gps.accuracy,
         'speedMps': reading.speedMps,
         'timestamp': reading.timestamp.toIso8601String(),
+        if (reading.accelerometerEvent != null)
+          'accelerometerTimestamp': reading.accelerometerEvent!.timestamp
+              .toIso8601String(),
+        if (reading.gyroscopeEvent != null)
+          'gyroscopeTimestamp': reading.gyroscopeEvent!.timestamp
+              .toIso8601String(),
+        if (reading.accelerometerEvent != null)
+          'accelerometerElapsedMicros': reading.accelerometerEvent!.elapsed
+              .inMicroseconds,
+        if (reading.gyroscopeEvent != null)
+          'gyroscopeElapsedMicros': reading.gyroscopeEvent!.elapsed
+              .inMicroseconds,
       },
     if (report != null)
       'report': {
@@ -184,6 +208,14 @@ class PendingSyncItem {
       final accelerometer = (readingMap['accelerometer']! as List<Object?>)
           .cast<num>();
       final gyroscope = (readingMap['gyroscope']! as List<Object?>).cast<num>();
+      final rawAccelerometer =
+          (readingMap['accelerometerEventValues'] as List<Object?>?)
+              ?.cast<num>() ??
+          accelerometer;
+      final rawGyroscope =
+          (readingMap['gyroscopeEventValues'] as List<Object?>?)
+              ?.cast<num>() ??
+          gyroscope;
       reading = SensorReading(
         accelerometer: Vector3(
           accelerometer[0].toDouble(),
@@ -205,6 +237,41 @@ class PendingSyncItem {
         ),
         speedMps: (readingMap['speedMps']! as num).toDouble(),
         timestamp: DateTime.parse(readingMap['timestamp']! as String),
+        accelerometerEvent: readingMap['accelerometerTimestamp'] == null
+            ? null
+            : SensorEvent(
+                value: Vector3(
+                  rawAccelerometer[0].toDouble(),
+                  rawAccelerometer[1].toDouble(),
+                  rawAccelerometer[2].toDouble(),
+                ),
+                elapsed: Duration(
+                  microseconds:
+                      (readingMap['accelerometerElapsedMicros'] as num?)
+                          ?.toInt() ??
+                      0,
+                ),
+                timestamp: DateTime.parse(
+                  readingMap['accelerometerTimestamp']! as String,
+                ),
+              ),
+        gyroscopeEvent: readingMap['gyroscopeTimestamp'] == null
+            ? null
+            : SensorEvent(
+                value: Vector3(
+                  rawGyroscope[0].toDouble(),
+                  rawGyroscope[1].toDouble(),
+                  rawGyroscope[2].toDouble(),
+                ),
+                elapsed: Duration(
+                  microseconds:
+                      (readingMap['gyroscopeElapsedMicros'] as num?)?.toInt() ??
+                      0,
+                ),
+                timestamp: DateTime.parse(
+                  readingMap['gyroscopeTimestamp']! as String,
+                ),
+              ),
       );
     }
 

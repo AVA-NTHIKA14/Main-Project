@@ -193,11 +193,20 @@ class AuthController extends ChangeNotifier {
   AuthStatus _status = AuthStatus.checking;
   RoadSenseUser? _user;
   String? _errorMessage;
+  bool _isNewSignUp = false;
 
   AuthStatus get status => _status;
   RoadSenseUser? get user => _user;
   String? get errorMessage => _errorMessage;
   bool get isSignedIn => _status == AuthStatus.signedIn && _user != null;
+  bool get isNewSignUp => _isNewSignUp;
+
+  void consumeNewSignUp() {
+    if (_isNewSignUp) {
+      _isNewSignUp = false;
+      notifyListeners();
+    }
+  }
 
   @override
   void dispose() {
@@ -206,6 +215,7 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> signIn({required String email, required String password}) async {
+    _isNewSignUp = false;
     await _run(
       AuthStatus.signingIn,
       () async =>
@@ -218,14 +228,15 @@ class AuthController extends ChangeNotifier {
     required String email,
     required String password,
   }) async {
-    await _run(
-      AuthStatus.signingUp,
-      () async => _user = await _service.signUp(
+    _isNewSignUp = false;
+    await _run(AuthStatus.signingUp, () async {
+      _user = await _service.signUp(
         name: name,
         email: email,
         password: password,
-      ),
-    );
+      );
+      _isNewSignUp = _user != null;
+    });
   }
 
   Future<void> sendPasswordReset(String email) async {
@@ -240,6 +251,7 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    _isNewSignUp = false;
     await _service.signOut();
     _user = null;
     _setStatus(AuthStatus.signedOut);

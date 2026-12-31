@@ -1,4 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
+
+import 'background_tracking_service.dart';
 
 enum PermissionType { location, motion, notifications }
 
@@ -43,6 +46,78 @@ class MockPermissionService implements PermissionService {
 
   @override
   Future<bool> openSettings() async => true;
+}
+
+/// Real device permission service backed by `geolocator` and the native
+/// Android background tracking bridge.
+class DevicePermissionService implements PermissionService {
+  DevicePermissionService({BackgroundTrackingService? trackingService})
+    : _trackingService = trackingService ?? BackgroundTrackingService();
+
+  final BackgroundTrackingService _trackingService;
+
+  @override
+  Future<PermissionState> status(PermissionType permission) async {
+    if (kIsWeb) return PermissionState.unavailable;
+    try {
+      switch (permission) {
+        case PermissionType.motion:
+          // Android accelerometer & gyroscope require no runtime permission.
+          return PermissionState.granted;
+        case PermissionType.location:
+          final perm = await Geolocator.checkPermission();
+          return _mapGeolocatorPermission(perm);
+        case PermissionType.notifications:
+          await _trackingService.refreshStatus();
+          return _trackingService.status.hasNotificationPermission
+              ? PermissionState.granted
+              : PermissionState.denied;
+      }
+    } catch (_) {
+      return PermissionState.notRequested;
+    }
+  }
+
+  @override
+  Future<PermissionState> request(PermissionType permission) async {
+    if (kIsWeb) return PermissionState.unavailable;
+    try {
+      switch (permission) {
+        case PermissionType.motion:
+          return PermissionState.granted;
+        case PermissionType.location:
+          var perm = await Geolocator.checkPermission();
+          if (perm == LocationPermission.denied) {
+            perm = await Geolocator.requestPermission();
+          }
+          return _mapGeolocatorPermission(perm);
+        case PermissionType.notifications:
+          final granted = await _trackingService.requestNotificationPermission();
+          return granted ? PermissionState.granted : PermissionState.denied;
+      }
+    } catch (_) {
+      return PermissionState.notRequested;
+    }
+  }
+
+  @override
+  Future<bool> openSettings() async {
+    if (await _trackingService.openAppSettings()) return true;
+    try {
+      return await Geolocator.openAppSettings();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static PermissionState _mapGeolocatorPermission(LocationPermission perm) =>
+      switch (perm) {
+        LocationPermission.always ||
+        LocationPermission.whileInUse => PermissionState.granted,
+        LocationPermission.denied => PermissionState.denied,
+        LocationPermission.deniedForever => PermissionState.permanentlyDenied,
+        LocationPermission.unableToDetermine => PermissionState.notRequested,
+      };
 }
 
 class PermissionController extends ChangeNotifier {

@@ -1,9 +1,11 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'auth.dart';
 import 'auth_screens.dart';
 import 'admin.dart';
+import 'background_tracking_service.dart';
 import 'design_system.dart';
 import 'firebase_auth_service.dart';
 import 'onboarding.dart';
@@ -11,6 +13,8 @@ import 'navigation_services.dart';
 import 'permissions.dart';
 import 'profile.dart';
 import 'route_planning.dart';
+import 'sensor_debug_screen.dart';
+import 'sensors.dart';
 import 'trips.dart';
 
 /// Initializes Firebase with diagnostic error handling.
@@ -51,10 +55,12 @@ class RoadSenseApp extends StatefulWidget {
     super.key,
     this.authenticationService,
     this.permissionService,
+    this.trackingService,
   });
 
   final AuthenticationService? authenticationService;
   final PermissionService? permissionService;
+  final BackgroundTrackingService? trackingService;
 
   @override
   State<RoadSenseApp> createState() => _RoadSenseAppState();
@@ -63,6 +69,9 @@ class RoadSenseApp extends StatefulWidget {
 class _RoadSenseAppState extends State<RoadSenseApp> {
   late final AuthController _authController;
   late final AuthenticationService _authenticationService;
+  late final BackgroundTrackingService _trackingService;
+  late final PermissionService _permissionService;
+  late final bool _ownsTrackingService;
 
   @override
   void initState() {
@@ -75,11 +84,17 @@ class _RoadSenseAppState extends State<RoadSenseApp> {
             : MockAuthenticationService());
 
     _authController = AuthController(service: _authenticationService);
+    _ownsTrackingService = widget.trackingService == null;
+    _trackingService = widget.trackingService ?? BackgroundTrackingService();
+    _permissionService =
+        widget.permissionService ??
+        DevicePermissionService(trackingService: _trackingService);
   }
 
   @override
   void dispose() {
     _authController.dispose();
+    if (_ownsTrackingService) _trackingService.dispose();
     super.dispose();
   }
 
@@ -91,11 +106,15 @@ class _RoadSenseAppState extends State<RoadSenseApp> {
       home: AuthGate(
         controller: _authController,
         homeBuilder: () => OnboardingGate(
-          permissionService:
-              widget.permissionService ?? MockPermissionService(),
+          permissionService: _permissionService,
+          shouldShow: _authController.isNewSignUp,
+          userId: _authController.user?.id,
+          onCompleted: _authController.consumeNewSignUp,
           homeBuilder: () => RoadSenseShell(
             authenticationService: _authenticationService,
             authController: _authController,
+            permissionService: _permissionService,
+            trackingService: _trackingService,
           ),
         ),
       ),
@@ -108,10 +127,14 @@ class RoadSenseShell extends StatefulWidget {
     super.key,
     required this.authenticationService,
     this.authController,
+    this.permissionService,
+    this.trackingService,
   });
 
   final AuthenticationService authenticationService;
   final AuthController? authController;
+  final PermissionService? permissionService;
+  final BackgroundTrackingService? trackingService;
 
   @override
   State<RoadSenseShell> createState() => _RoadSenseShellState();
@@ -122,6 +145,8 @@ class _RoadSenseShellState extends State<RoadSenseShell> {
 
   late final NominatimPlaceSearchService _placeSearchService;
   late final OsrmRouteCalculationService _routeCalculationService;
+  late final BackgroundTrackingService _trackingService;
+  late final bool _ownsTrackingService;
   late final List<Widget> _pages;
 
   @override
@@ -130,6 +155,15 @@ class _RoadSenseShellState extends State<RoadSenseShell> {
 
     _placeSearchService = NominatimPlaceSearchService();
     _routeCalculationService = OsrmRouteCalculationService();
+    _ownsTrackingService = widget.trackingService == null;
+    _trackingService = widget.trackingService ?? BackgroundTrackingService();
+
+    final currentUserId =
+        widget.authController?.user?.id ??
+        widget.authenticationService.currentUser?.id;
+    // Automatically start real background sensor & GPS collection when the
+    // user is in the app (does not require opening the Motion Sensor Debugger).
+    _trackingService.ensureAutoStarted(userId: currentUserId);
 
     _pages = [
       RoutePlanningScreen(
@@ -142,6 +176,8 @@ class _RoadSenseShellState extends State<RoadSenseShell> {
       _ProfilePage(
         authController: widget.authController,
         authenticationService: widget.authenticationService,
+        permissionService: widget.permissionService,
+        trackingService: _trackingService,
         onSignOut: _signOut,
       ),
     ];
@@ -159,6 +195,7 @@ class _RoadSenseShellState extends State<RoadSenseShell> {
   void dispose() {
     _placeSearchService.close();
     _routeCalculationService.close();
+    if (_ownsTrackingService) _trackingService.dispose();
     super.dispose();
   }
 
@@ -203,6 +240,24 @@ class _RoadSenseShellState extends State<RoadSenseShell> {
                 },
               ),
               const SizedBox(height: 8),
+              if (kDebugMode) ...[
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.sensors_outlined),
+                  label: const Text('Motion Sensor Debugger'),
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => SensorDebugScreen(
+                          sensorService: SensorsPlusSensorService(),
+                          disposeSensorServiceOnExit: true,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 8),
+              ],
               OutlinedButton.icon(
                 icon: const Icon(Icons.login),
                 label: const Text('Admin Login'),
@@ -304,11 +359,15 @@ class _ProfilePage extends StatelessWidget {
   const _ProfilePage({
     this.authController,
     this.authenticationService,
+    this.permissionService,
+    this.trackingService,
     this.onSignOut,
   });
 
   final AuthController? authController;
   final AuthenticationService? authenticationService;
+  final PermissionService? permissionService;
+  final BackgroundTrackingService? trackingService;
   final Future<void> Function()? onSignOut;
 
   @override
@@ -319,6 +378,9 @@ class _ProfilePage extends StatelessWidget {
       email: user?.email.isNotEmpty == true
           ? user!.email
           : 'driver@example.com',
+      userId: user?.id,
+      permissionService: permissionService,
+      trackingService: trackingService,
       onSignOut: onSignOut,
     );
   }

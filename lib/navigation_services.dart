@@ -82,7 +82,7 @@ class NominatimPlaceSearchService implements PlaceSearchService {
           .get(
             uri,
             headers: const {
-              'User-Agent': 'RoadSense/1.0 (com.example.roadsense)',
+              'User-Agent': 'RoadSense/1.0 (com.avanthika.roadsense)',
               'Accept': 'application/json',
             },
           )
@@ -206,12 +206,23 @@ class OsrmRouteCalculationService implements RouteCalculationService {
           .get(
             uri,
             headers: const {
-              'User-Agent': 'RoadSense/1.0 (com.example.roadsense)',
+              'User-Agent': 'RoadSense/1.0 (com.avanthika.roadsense)',
               'Accept': 'application/json',
             },
           )
           .timeout(const Duration(seconds: 20)),
     );
+    if (response.statusCode == 400) {
+      Map<String, dynamic>? errorBody;
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) errorBody = decoded;
+      } catch (_) {}
+      final code = errorBody?['code'];
+      if (code == 'NoRoute' || code == 'NoSegment') {
+        throw Exception('No drivable route was found between these places.');
+      }
+    }
     if (response.statusCode != 200) {
       throw Exception(
         'Route service is temporarily unavailable (${response.statusCode}).',

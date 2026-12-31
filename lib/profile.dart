@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'background_tracking_service.dart';
 import 'design_system.dart';
 import 'permissions.dart';
 import 'sync.dart';
@@ -9,11 +10,17 @@ class ProfileScreen extends StatelessWidget {
     super.key,
     this.name = 'RoadSense driver',
     this.email = 'driver@example.com',
+    this.userId,
+    this.permissionService,
+    this.trackingService,
     this.onSignOut,
   });
 
   final String name;
   final String email;
+  final String? userId;
+  final PermissionService? permissionService;
+  final BackgroundTrackingService? trackingService;
   final Future<void> Function()? onSignOut;
 
   @override
@@ -34,6 +41,13 @@ class ProfileScreen extends StatelessWidget {
           subtitle: Text(email),
         ),
         const SizedBox(height: RoadSenseSpacing.lg),
+        if (trackingService != null) ...[
+          _BackgroundSensingCard(
+            trackingService: trackingService!,
+            userId: userId,
+          ),
+          const SizedBox(height: RoadSenseSpacing.lg),
+        ],
         Text(
           'Contribution summary',
           style: Theme.of(context).textTheme.titleLarge,
@@ -58,7 +72,12 @@ class ProfileScreen extends StatelessWidget {
         OutlinedButton.icon(
           onPressed: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
-              builder: (_) => SettingsScreen(onSignOut: onSignOut),
+              builder: (_) => SettingsScreen(
+                permissionService: permissionService,
+                trackingService: trackingService,
+                userId: userId,
+                onSignOut: onSignOut,
+              ),
             ),
           ),
           icon: const Icon(Icons.settings_outlined),
@@ -119,16 +138,136 @@ class _SummaryRow extends StatelessWidget {
   );
 }
 
+class _BackgroundSensingCard extends StatelessWidget {
+  const _BackgroundSensingCard({
+    required this.trackingService,
+    this.userId,
+  });
+
+  final BackgroundTrackingService trackingService;
+  final String? userId;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: trackingService,
+    builder: (context, _) {
+      final status = trackingService.status;
+      final tone = status.running
+          ? StatusTone.good
+          : status.hasLocationPermission
+          ? StatusTone.warning
+          : StatusTone.error;
+      final stateLabel = status.traveling
+          ? 'Traveling · collecting'
+          : status.running
+          ? 'Active in background'
+          : trackingService.isSupported
+          ? 'Paused'
+          : 'Android only';
+
+      final lastCoord = status.lastLat != null && status.lastLng != null
+          ? '${status.lastLat!.toStringAsFixed(5)}, ${status.lastLng!.toStringAsFixed(5)}'
+          : 'Waiting for GPS fix';
+      final speedLabel = status.lastSpeedKmh != null
+          ? '${status.lastSpeedKmh!.toStringAsFixed(1)} km/h'
+          : '—';
+
+      return Card(
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(RoadSenseRadius.lg),
+          side: const BorderSide(color: RoadSenseColors.line),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(RoadSenseSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Background sensing',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  StatusIndicator(label: stateLabel, tone: tone),
+                ],
+              ),
+              const SizedBox(height: RoadSenseSpacing.sm),
+              Text(
+                'Automatically detects travel and records motion + GPS data even when the app is minimized or the screen is off.',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: RoadSenseSpacing.md),
+              Text('Samples recorded: ${status.sampleCount} (${status.queuedCount} queued)'),
+              Text('Last location: $lastCoord'),
+              Text('Speed: $speedLabel'),
+              if (status.tripId.isNotEmpty) Text('Current trip: ${status.tripId}'),
+              if (trackingService.lastError != null) ...[
+                const SizedBox(height: RoadSenseSpacing.xs),
+                Text(
+                  trackingService.lastError!,
+                  style: const TextStyle(color: RoadSenseColors.red),
+                ),
+              ],
+              const SizedBox(height: RoadSenseSpacing.sm),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: trackingService.busy || !trackingService.isSupported
+                        ? null
+                        : () => trackingService.setEnabled(
+                            !status.running,
+                            userId: userId,
+                          ),
+                    icon: Icon(
+                      status.running ? Icons.pause : Icons.play_arrow,
+                    ),
+                    label: Text(status.running ? 'Pause' : 'Enable'),
+                  ),
+                  if (trackingService.isSupported &&
+                      status.hasLocationPermission &&
+                      !status.hasBackgroundLocationPermission)
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          trackingService.requestBackgroundLocationPermission(),
+                      icon: const Icon(Icons.location_searching),
+                      label: const Text('Allow all the time'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: trackingService.isSupported
+                        ? trackingService.refreshStatus
+                        : null,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Refresh'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     this.permissionService,
     this.syncService,
+    this.trackingService,
+    this.userId,
     this.onSignOut,
   });
 
   final PermissionService? permissionService;
   final SyncService? syncService;
+  final BackgroundTrackingService? trackingService;
+  final String? userId;
   final Future<void> Function()? onSignOut;
 
   @override
@@ -138,6 +277,8 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   late final PermissionService _permissionService;
   late final SyncService _syncService;
+  late final BackgroundTrackingService _trackingService;
+  late final bool _ownsTrackingService;
   bool _passiveSensing = true;
   bool _hazardAlerts = true;
   bool _reroutingAlerts = true;
@@ -148,14 +289,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    _ownsTrackingService = widget.trackingService == null;
+    _trackingService = widget.trackingService ?? BackgroundTrackingService();
     _permissionService =
         widget.permissionService ??
-        MockPermissionService(
-          initialStates: {
-            PermissionType.location: PermissionState.granted,
-            PermissionType.motion: PermissionState.granted,
-          },
-        );
+        DevicePermissionService(trackingService: _trackingService);
     _syncService =
         widget.syncService ??
         SyncService(
@@ -163,6 +301,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
           backend: MockSyncBackend(),
         );
     _syncService.initialize();
+    _loadTrackingState();
+  }
+
+  Future<void> _loadTrackingState() async {
+    final enabled = await _trackingService.loadEnabledPreference();
+    await _trackingService.refreshStatus();
+    if (mounted) {
+      setState(() => _passiveSensing = enabled);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_ownsTrackingService) _trackingService.dispose();
+    super.dispose();
   }
 
   Future<void> _request(PermissionType permission) async {
@@ -213,10 +366,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           contentPadding: EdgeInsets.zero,
           title: const Text('Passive sensing'),
           subtitle: const Text(
-            'RoadSense observes road conditions while you travel normally.',
+            'RoadSense observes motion and GPS conditions automatically while you travel.',
           ),
           value: _passiveSensing,
-          onChanged: (value) => setState(() => _passiveSensing = value),
+          onChanged: (value) async {
+            setState(() => _passiveSensing = value);
+            await _trackingService.setEnabled(value, userId: widget.userId);
+          },
         ),
         const ListTile(
           contentPadding: EdgeInsets.zero,
@@ -318,7 +474,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ? 'Remove buffered local data from this device.'
                 : _cacheMessage,
           ),
-          onTap: () => setState(() => _cacheMessage = 'Local cache cleared'),
+          onTap: () async {
+            await _trackingService.clearQueue();
+            if (mounted) {
+              setState(() => _cacheMessage = 'Local cache cleared');
+            }
+          },
         ),
         _sectionTitle(context, 'About'),
         const ListTile(
